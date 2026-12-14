@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using BepInEx;
 using BepInEx.Configuration;
 
@@ -20,7 +21,9 @@ public static class FileLoading
   public const string PrefabPattern = "expand_prefabs*.yaml";
 
   private static readonly YamlChangeDetector Changes = CreateDetector();
-  private static readonly YamlFileCache Cache = new();
+  private static YamlFileCache Cache = new();
+  private static volatile YamlFileCache? Prepared;
+  private static bool PreloadStarted;
   private static FileSystemWatcher? ConfigWatcher;
   private static bool OverwriteBackup = true;
 
@@ -107,13 +110,49 @@ public static class FileLoading
     }
   }
 
-  // Startup and ewp_reload deliberately load the current files immediately.
-  public static void ReloadAll()
+  internal static void Preload()
   {
+    if (PreloadStarted) return;
+    PreloadStarted = true;
+    var cache = Prepared = new YamlFileCache();
+    new Thread(() => Prepare(cache)) { IsBackground = true, Priority = ThreadPriority.BelowNormal }.Start();
+  }
+
+  private static void Prepare(YamlFileCache cache)
+  {
+    try
+    {
+      foreach (var path in Changes.ListFiles(createDirectories: false))
+      {
+        if (Prepared != cache) return;
+        if (!YamlChangeDetector.TryRead(path, out var content, out var hash, out _)) continue;
+        if (Prepared != cache) return;
+        if (!Yaml.ParseMixed(path, content, out var entries, out _, allowFallback: false)) continue;
+        lock (cache) Prepared?.Store(path, entries, hash);
+      }
+    }
+    // The normal load handles files the preload could not read.
+    catch (Exception) { }
+  }
+
+  internal static YamlFileCache? StopPreload()
+  {
+    if (Prepared is not { } cache) return null;
+    lock (cache) Prepared = null;
+    return cache;
+  }
+
+  // Startup and ewp_reload deliberately load the current files immediately.
+  public static void ReloadAll() => ReloadAll(false);
+
+  internal static void ReloadAll(bool reuseUnchanged)
+  {
+    var prepared = StopPreload();
     if (ExpandWorld.Prefab.Helper.IsClient()) return;
     EnsurePrefabFile();
-    Cache.Clear();
-    var changes = Changes.TakeAll();
+    var previous = prepared ?? Cache;
+    Cache = new();
+    var changes = Changes.TakeAll(reuseUnchanged ? (path, hash) => Cache.Reuse(previous, path, hash) : null);
     StoreChanges(changes, false);
     Rebuild(changes.Files, true);
   }
@@ -157,7 +196,7 @@ public static class FileLoading
         Log.Warning($"YAML reload skipped '{DisplayPath(file.Path)}': {error}. Previous valid entries remain active (if any).");
         continue;
       }
-      Cache.Store(file.Path, entries);
+      Cache.Store(file.Path, entries, file.Hash);
       modified++;
       prefabs |= IsPrefabPath(file.Path);
       if (!backup) continue;

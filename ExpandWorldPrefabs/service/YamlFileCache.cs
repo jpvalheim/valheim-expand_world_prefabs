@@ -9,7 +9,7 @@ namespace Service;
 // Invalid YAML must never replace a previously valid entry during automatic reload.
 public sealed class YamlFileCache
 {
-  private readonly Dictionary<string, Yaml.MixedFileEntries> files = new(StringComparer.OrdinalIgnoreCase);
+  private readonly Dictionary<string, (Yaml.MixedFileEntries Entries, string? Hash)> files = new(StringComparer.OrdinalIgnoreCase);
 
   private Dictionary<int, List<string>>? appliedGroups;
 
@@ -18,7 +18,16 @@ public sealed class YamlFileCache
     files.Clear();
     appliedGroups = null;
   }
-  public void Store(string path, Yaml.MixedFileEntries entries) => files[path] = entries;
+  public void Store(string path, Yaml.MixedFileEntries entries) => Store(path, entries, null);
+  internal void Store(string path, Yaml.MixedFileEntries entries, string? hash) => files[path] = (entries, hash);
+
+  internal bool Reuse(YamlFileCache previous, string path, string hash)
+  {
+    if (!previous.files.TryGetValue(path, out var cached) || cached.Hash != hash) return false;
+    files[path] = cached;
+    return true;
+  }
+
   public bool Remove(string path) => files.Remove(path);
   public bool Contains(string path) => files.ContainsKey(path);
 
@@ -40,5 +49,5 @@ public sealed class YamlFileCache
       !ValueGroups.TryGet(pair.Key, out var values) || !pair.Value.SequenceEqual(values));
 
   private Dictionary<string, List<T>> Project<T>(List<string> paths, Func<Yaml.MixedFileEntries, List<T>> select) =>
-    paths.Where(files.ContainsKey).ToDictionary(path => path, path => select(files[path]), StringComparer.OrdinalIgnoreCase);
+    paths.Where(files.ContainsKey).ToDictionary(path => path, path => select(files[path].Entries), StringComparer.OrdinalIgnoreCase);
 }
