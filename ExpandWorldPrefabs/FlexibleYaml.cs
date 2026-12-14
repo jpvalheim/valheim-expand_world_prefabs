@@ -78,7 +78,8 @@ internal sealed class FlexibleYamlConverter : IYamlTypeConverter
   public bool Accepts(Type type) =>
     type == typeof(StringList) || type == typeof(SpawnEntries) || type == typeof(ObjectEntries) || type == typeof(ExecEntries) || type == typeof(DataField) || type == typeof(RuleLogData) || type == typeof(RuleLogFiles);
 
-  private static readonly IDeserializer BlockDeserializer = new DeserializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance).Build();
+  [ThreadStatic]
+  private static IDeserializer? BlockDeserializer;
 
   public object? ReadYaml(IParser parser, Type type, ObjectDeserializer rootDeserializer)
   {
@@ -92,7 +93,10 @@ internal sealed class FlexibleYamlConverter : IYamlTypeConverter
       {
         parser.MoveNext();
         if (name.Style == ScalarStyle.Literal || name.Style == ScalarStyle.Folded)
+        {
+          BlockDeserializer ??= new DeserializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance).Build();
           return new DataField(null, BlockDeserializer.Deserialize<Data.DataYaml>(name.Value));
+        }
         return string.IsNullOrWhiteSpace(name.Value) ? null : new DataField(name.Value);
       }
       rootDeserializer(typeof(object));

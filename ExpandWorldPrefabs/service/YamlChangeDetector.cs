@@ -181,12 +181,13 @@ public sealed class YamlChangeDetector(Func<YamlChanges, bool> onFlush, Func<dou
     first = last = nextNotice = 0;
   }
 
-  private List<string> ListFiles()
+  internal List<string> ListFiles(bool createDirectories = true)
   {
     var result = new List<string>();
     foreach (var source in sources)
     {
-      Directory.CreateDirectory(source.Folder);
+      if (createDirectories) Directory.CreateDirectory(source.Folder);
+      else if (!Directory.Exists(source.Folder)) continue;
       result.AddRange(Directory.GetFiles(source.Folder, source.Pattern, SearchOption.AllDirectories).Select(NormalizePath));
     }
     return result.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -226,7 +227,7 @@ public sealed class YamlChangeDetector(Func<YamlChanges, bool> onFlush, Func<dou
   }
 
   // The hash covers exactly the text that is returned.
-  private static bool TryRead(string path, out string content, out string hash, out string error)
+  internal static bool TryRead(string path, out string content, out string hash, out string error)
   {
     content = "";
     hash = "";

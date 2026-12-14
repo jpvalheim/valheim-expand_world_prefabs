@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -16,36 +17,33 @@ public class Yaml
   }
 
   // Parse an already read text snapshot; never reads or modifies files.
-  public static bool ParseMixed(string file, string content, out MixedFileEntries result, out string error)
+  public static bool ParseMixed(string file, string content, out MixedFileEntries result, out string error) =>
+    ParseMixed(file, content, out result, out error, allowFallback: true);
+
+  internal static bool ParseMixed(string file, string content, out MixedFileEntries result, out string error, bool allowFallback)
   {
     result = new MixedFileEntries();
     error = "";
     var parsed = new MixedFileEntries();
     try
     {
-      List<string> lines = [];
-      using (var reader = new StringReader(content))
-      {
-        string? line;
-        while ((line = reader.ReadLine()) != null) lines.Add(line);
-      }
-      var split = SplitMixed([.. lines]);
+      var split = SplitMixed(content);
       if (split.ScriptLines.Count == 0 && split.DataLines.Count == 0 && split.ConfigLines.Count == 0)
-        return Deserialize<ExpandWorld.Prefab.RuleYaml>(file, content, out _, out error);
+        return Deserialize<ExpandWorld.Prefab.RuleYaml>(file, content, out _, out error, allowFallback);
       if (split.ScriptLines.Count > 0)
       {
-        if (!Deserialize(file, PreParse([.. split.ScriptLines]), out List<ExpandWorld.Prefab.RuleYaml> rules, out error)) return false;
+        if (!Deserialize(file, string.Join("\n", split.ScriptLines), out List<ExpandWorld.Prefab.RuleYaml> rules, out error, allowFallback, normalizeFilters: true)) return false;
         parsed.ScriptEntries = rules;
         parsed.DataEntries.AddRange(ExpandWorld.Prefab.DataField.Hoist(rules, file));
       }
       if (split.DataLines.Count > 0)
       {
-        if (!Deserialize(file, string.Join("\n", split.DataLines), out List<Data.DataYaml> data, out error)) return false;
+        if (!Deserialize(file, string.Join("\n", split.DataLines), out List<Data.DataYaml> data, out error, allowFallback)) return false;
         parsed.DataEntries.InsertRange(0, data);
       }
       if (split.ConfigLines.Count > 0)
       {
-        if (!Deserialize(file, string.Join("\n", split.ConfigLines), out List<ExpandWorld.Prefab.ConfigYaml> config, out error)) return false;
+        if (!Deserialize(file, string.Join("\n", split.ConfigLines), out List<ExpandWorld.Prefab.ConfigYaml> config, out error, allowFallback)) return false;
         parsed.ConfigEntries = config;
       }
       result = parsed;
@@ -65,12 +63,14 @@ public class Yaml
     public List<string> ConfigLines = [];
   }
 
-  private static MixedSplit SplitMixed(string[] lines)
+  private static MixedSplit SplitMixed(string content)
   {
     var split = new MixedSplit();
     List<string> pending = [];
     List<string> block = [];
-    foreach (var line in lines)
+    using var reader = new StringReader(content);
+    string? line;
+    while ((line = reader.ReadLine()) != null)
     {
       if (IsTopLevelListItem(line))
       {
@@ -141,26 +141,23 @@ public class Yaml
     return key;
   }
 
-  private static string PreParse(string[] lines)
-  {
-    return FilterShorthand.Normalize(string.Join("\n", lines));
-  }
   private static IDeserializer Deserializer() => new DeserializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance).WithTypeConverter(new ExpandWorld.Prefab.FlexibleYamlConverter()).Build();
   private static IDeserializer DeserializerUnSafe() => new DeserializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance).WithTypeConverter(new ExpandWorld.Prefab.FlexibleYamlConverter()).IgnoreUnmatchedProperties().Build();
 
-  private static bool Deserialize<T>(string file, string text, out List<T> result, out string error)
+  private static bool Deserialize<T>(string file, string text, out List<T> result, out string error, bool allowFallback, bool normalizeFilters = false)
   {
+    IParser CreateParser() => normalizeFilters ? new FilterShorthand(text) : new Parser(new StringReader(text));
     error = "";
     try
     {
-      result = Deserializer().Deserialize<List<T>>(text) ?? [];
+      result = Deserializer().Deserialize<List<T>>(CreateParser()) ?? [];
       return true;
     }
-    catch (Exception strictError)
+    catch (Exception strictError) when (allowFallback)
     {
       try
       {
-        result = DeserializerUnSafe().Deserialize<List<T>>(text) ?? [];
+        result = DeserializerUnSafe().Deserialize<List<T>>(CreateParser()) ?? [];
       }
       catch (Exception ex)
       {

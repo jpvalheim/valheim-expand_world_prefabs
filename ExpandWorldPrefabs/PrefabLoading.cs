@@ -297,12 +297,5 @@ public class Loading
 [HarmonyAfter("expand_world_data")]
 public class InitializeContent
 {
-  static void Postfix()
-  {
-    if (Helper.IsServer())
-    {
-      FileLoading.ReloadAll();
-    }
-
-  }
+  static void Postfix() => FileLoading.ReloadAll(reuseUnchanged: true);
 }
