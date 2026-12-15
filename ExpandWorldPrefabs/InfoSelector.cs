@@ -42,11 +42,11 @@ public class InfoSelector
     var day = EnvMan.IsDay();
     float? altitude = null;
     Heightmap.Biome? biome = null;
-    var checkPokeArgs = data.Count >= 32 && data[0].Type == ActionType.Poke && args.Length > 0;
-    var candidates = (checkPokeArgs ? MatchingPokeArgs(data, args) : data)
+    var checkArgsFirst = data.Count >= 32 && (data[0].Type is ActionType.Poke or ActionType.State) && args.Length > 0;
+    var candidates = (checkArgsFirst ? MatchingArgs(data, args) : data)
       .Where(d =>
       {
-        if (!checkPokeArgs && !CheckArgs(d, args)) return false;
+        if (!checkArgsFirst && !CheckArgs(d, args)) return false;
         if (d.Biomes == (Heightmap.Biome)(-1) && d.BannedBiomes == 0) return true;
         var current = biome ??= WorldGenerator.instance.GetBiome(pos);
         return ((d.Biomes & current) == current || d.AltBiomes != null) && (d.BannedBiomes & current) == 0;
@@ -247,7 +247,7 @@ public class InfoSelector
     }
     return null;
   }
-  private static IEnumerable<Rule> MatchingPokeArgs(List<Rule> data, string[] args)
+  private static IEnumerable<Rule> MatchingArgs(List<Rule> data, string[] args)
   {
     var textArg = args[0] is { } name && !Parse.TryFloat(name, out _) ? name : null;
     foreach (var rule in data)
