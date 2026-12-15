@@ -60,7 +60,9 @@ public class Helper
     return result;
   }
 
-  public static bool CheckWild(string wild, string str)
+  public static bool CheckWild(string wild, string str) => CheckWild(wild, str, true);
+
+  internal static bool CheckWild(string wild, string str, bool checkNumber)
   {
     if (wild == "*")
       return true;
@@ -70,7 +72,7 @@ public class Helper
     {
       foreach (var s in split)
       {
-        if (CheckWild(s, str))
+        if (CheckWild(s, str, checkNumber))
           return true;
       }
       // No return to also compare the full value.
@@ -94,7 +96,7 @@ public class Helper
       var range = Parse.LongRange(wild);
       return range.Min <= l && l <= range.Max;
     }*/
-    if (Parse.TryFloat(str, out var f))
+    if (checkNumber && Parse.TryFloat(str, out var f))
     {
       if (Parse.TryFloat(wild, out var number)) return ApproxBetween(f, number, number);
       if (wild.Contains(";"))

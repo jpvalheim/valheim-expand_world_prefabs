@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Common;
 using Data;
 using Service;
 using UnityEngine;
@@ -41,10 +42,11 @@ public class InfoSelector
     var day = EnvMan.IsDay();
     float? altitude = null;
     Heightmap.Biome? biome = null;
-    var candidates = data
+    var checkPokeArgs = data.Count >= 32 && data[0].Type == ActionType.Poke && args.Length > 0;
+    var candidates = (checkPokeArgs ? MatchingPokeArgs(data, args) : data)
       .Where(d =>
       {
-        if (!CheckArgs(d, args)) return false;
+        if (!checkPokeArgs && !CheckArgs(d, args)) return false;
         if (d.Biomes == (Heightmap.Biome)(-1) && d.BannedBiomes == 0) return true;
         var current = biome ??= WorldGenerator.instance.GetBiome(pos);
         return ((d.Biomes & current) == current || d.AltBiomes != null) && (d.BannedBiomes & current) == 0;
@@ -245,12 +247,20 @@ public class InfoSelector
     }
     return null;
   }
-  private static bool CheckArgs(Rule info, string[] args)
+  private static IEnumerable<Rule> MatchingPokeArgs(List<Rule> data, string[] args)
+  {
+    var textArg = args[0] is { } name && !Parse.TryFloat(name, out _) ? name : null;
+    foreach (var rule in data)
+      if (CheckArgs(rule, args, textArg))
+        yield return rule;
+  }
+
+  private static bool CheckArgs(Rule info, string[] args, string? textArg = null)
   {
     if (info.Args.Length == 0) return true;
     if (info.Args.Length > args.Length) return false;
     for (int i = 0; i < info.Args.Length; i++)
-      if (!Helper.CheckWild(info.Args[i], args[i])) return false;
+      if (!Helper.CheckWild(info.Args[i], args[i], !ReferenceEquals(args[i], textArg))) return false;
     return true;
 
   }
