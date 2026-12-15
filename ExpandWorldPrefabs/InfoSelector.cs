@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using Common;
 using Data;
 using Service;
 using UnityEngine;
@@ -41,7 +43,7 @@ public class InfoSelector
     var day = EnvMan.IsDay();
     var waterY = pos.y - ZoneSystem.instance.m_waterLevel;
     Heightmap.Biome? biome = null;
-    var candidates = data
+    var candidates = (data[0].Type == ActionType.Poke ? PokeCandidates.Get(data, args) : data)
       .Where(d =>
       {
         if (!CheckArgs(d, args)) return false;
@@ -244,6 +246,59 @@ public class InfoSelector
     }
     return null;
   }
+  private sealed class PokeCandidates
+  {
+    private const int MinRules = 32;
+    private static readonly char[] Patterns = ['*', ',', ';'];
+    private static readonly ConditionalWeakTable<List<Rule>, PokeCandidates> Cache = new();
+    private readonly Dictionary<string, List<int>> exact = new(System.StringComparer.OrdinalIgnoreCase);
+    private readonly List<int> other = [];
+    private readonly int count;
+
+    private PokeCandidates(List<Rule> rules)
+    {
+      count = rules.Count;
+      for (var i = 0; i < count; i++)
+      {
+        var args = rules[i].Args;
+        var arg = args.Length == 0 ? "" : args[0];
+        if (string.IsNullOrEmpty(arg) || arg.IndexOfAny(Patterns) >= 0 || Parse.TryFloat(arg, out _))
+        {
+          other.Add(i);
+          continue;
+        }
+        if (!exact.TryGetValue(arg, out var list))
+          exact[arg] = list = [];
+        list.Add(i);
+      }
+    }
+
+    public static IEnumerable<Rule> Get(List<Rule> rules, string[] args)
+    {
+      if (rules.Count < MinRules || args.Length == 0 || args[0] is not { Length: > 0 } name)
+        return rules;
+      var index = Cache.GetValue(rules, static list => new(list));
+      if (index.count != rules.Count) return rules;
+      index.exact.TryGetValue(name, out var selected);
+      var skipped = rules.Count - index.other.Count - (selected?.Count ?? 0);
+      return skipped >= MinRules && skipped >= rules.Count / 2 ? index.Merge(rules, selected) : rules;
+    }
+
+    private IEnumerable<Rule> Merge(List<Rule> rules, List<int>? selected)
+    {
+      var i = 0;
+      var j = 0;
+      var length = selected?.Count ?? 0;
+      while (i < other.Count || j < length)
+      {
+        if (j < length && (i >= other.Count || selected![j] < other[i]))
+          yield return rules[selected![j++]];
+        else
+          yield return rules[other[i++]];
+      }
+    }
+  }
+
   private static bool CheckArgs(Rule info, string[] args)
   {
     if (info.Args.Length == 0) return true;
