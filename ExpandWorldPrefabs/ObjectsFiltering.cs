@@ -105,11 +105,9 @@ public class ObjectsFiltering
       else
         return HasLimitObjects(zdos, l, objects, zdo.m_uid, f);
     }
-    var zdoLists = GetSectorIndices(objects);
     if (l == null)
-      return HasAllObjects(zdoLists, objects, zdo.m_uid, f);
-    else
-      return HasLimitObjects(zdoLists, l, objects, zdo.m_uid, f);
+      return HasAllObjects(objects, zdo.m_uid, f);
+    return HasLimitObjects(GetSectorIndices(objects), l, objects, zdo.m_uid, f);
   }
   public static bool HasNotNearby(IRangeIntValue? limit, Object[] objects, ZDO zdo, Functions f)
   {
@@ -125,11 +123,9 @@ public class ObjectsFiltering
         ? !HasAllObjects(zdos, objects, zdo.m_uid, f)
         : !HasLimitObjects(zdos, l, objects, zdo.m_uid, f);
     }
-    var zdoLists = GetSectorIndices(objects);
     if (l == null)
-      return !HasAllObjects(zdoLists, objects, zdo.m_uid, f);
-    else
-      return !HasLimitObjects(zdoLists, l, objects, zdo.m_uid, f);
+      return !HasAllObjects(objects, zdo.m_uid, f);
+    return !HasLimitObjects(GetSectorIndices(objects), l, objects, zdo.m_uid, f);
   }
 
   public static Dictionary<int, Dictionary<string, int>> GetCounts(Object[] objects, ZDO zdo, Functions f, out Dictionary<string, int> totals)
@@ -163,6 +159,33 @@ public class ObjectsFiltering
       }
     }
     return counts;
+  }
+
+  private static bool HasAllObjects(Object[] objects, ZDOID? self, Functions f)
+  {
+    if (objects.Length == 1)
+    {
+      var o = objects[0];
+      var bounds = GetSectorBounds(o);
+      if (bounds.Min.x == bounds.Max.x && bounds.Min.y == bounds.Max.y)
+      {
+        var manager = ZDOMan.instance;
+        var sector = ZoneSystem.SectorToIndex(bounds.Min.x, bounds.Min.y);
+        var list = manager.m_objectsBySector[sector.Sector];
+        manager.m_portalObjects.TryGetValue(sector, out var portals);
+        if (list != null)
+          foreach (var z in list)
+            if (o.IsValid(z, f, self)) return true;
+        if (portals != null)
+          foreach (var z in portals)
+            if (o.IsValid(z, f, self)) return true;
+        return false;
+      }
+      List<List<ZDO>> zdoLists = [];
+      AddSectors(bounds, zdoLists);
+      return HasObject(zdoLists, o, self, f);
+    }
+    return HasAllObjects(GetSectorIndices(objects), objects, self, f);
   }
 
   private static bool HasAllObjects(List<List<ZDO>> zdoLists, Object[] objects, ZDOID? self, Functions f)
