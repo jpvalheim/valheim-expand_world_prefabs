@@ -105,6 +105,8 @@ public class ObjectsFiltering
       else
         return HasLimitObjects(zdos, l, objects, zdo.m_uid, f);
     }
+    if (l == null && objects.Length == 1)
+      return HasObject(objects[0], zdo.m_uid, f);
     var zdoLists = GetSectorIndices(objects);
     if (l == null)
       return HasAllObjects(zdoLists, objects, zdo.m_uid, f);
@@ -125,6 +127,8 @@ public class ObjectsFiltering
         ? !HasAllObjects(zdos, objects, zdo.m_uid, f)
         : !HasLimitObjects(zdos, l, objects, zdo.m_uid, f);
     }
+    if (l == null && objects.Length == 1)
+      return !HasObject(objects[0], zdo.m_uid, f);
     var zdoLists = GetSectorIndices(objects);
     if (l == null)
       return !HasAllObjects(zdoLists, objects, zdo.m_uid, f);
@@ -170,6 +174,27 @@ public class ObjectsFiltering
     foreach (var o in objects)
       if (!HasObject(zdoLists, o, self, f)) return false;
     return true;
+  }
+  private static bool HasObject(Object o, ZDOID? self, Functions f)
+  {
+    var bounds = GetSectorBounds(o);
+    if (bounds.Min.x != bounds.Max.x || bounds.Min.y != bounds.Max.y)
+    {
+      List<List<ZDO>> zdoLists = [];
+      AddSectors(bounds, zdoLists);
+      return HasObject(zdoLists, o, self, f);
+    }
+    var zm = ZDOMan.instance;
+    var sector = ZoneSystem.SectorToIndex(bounds.Min.x, bounds.Min.y);
+    var list = zm.m_objectsBySector[sector.Sector];
+    zm.m_portalObjects.TryGetValue(sector, out var portals);
+    if (list != null)
+      foreach (var z in list)
+        if (o.IsValid(z, f, self)) return true;
+    if (portals != null)
+      foreach (var z in portals)
+        if (o.IsValid(z, f, self)) return true;
+    return false;
   }
   private static bool HasObject(List<List<ZDO>> zdoLists, Object o, ZDOID? self, Functions f)
   {
